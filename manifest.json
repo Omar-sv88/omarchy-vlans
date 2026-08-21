@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.omar-sv88.vlans",
+  "name": "VLANs",
+  "version": "1.0.0",
+  "author": "Omar-sv88",
+  "license": "MIT",
+  "description": "List, connect, create, and delete 802.1Q VLAN connections (via NetworkManager)",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "VLANs",
+    "description": "List, connect, create, and delete VLAN connections",
+    "category": "Network",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
