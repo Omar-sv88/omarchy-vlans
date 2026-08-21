@@ -173,6 +173,18 @@ function buildAddArgs(fields) {
   return args
 }
 
+// NetworkManager connection names/addresses and nmcli error text are local
+// user-controlled data that reach default (AutoText) QML Text sinks --
+// escape markup-triggering characters so a crafted connection name can't be
+// interpreted as rich text by components (like the shared ConfirmDialog)
+// that don't expose a textFormat override.
+function escapeText(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+}
+
 function friendlyError(stderr) {
   var text = String(stderr || "").trim()
   if (text === "") return ""
@@ -191,6 +203,7 @@ if (typeof module !== "undefined") {
     vlanIpLabel: vlanIpLabel,
     vlanStatusLabel: vlanStatusLabel,
     parseParentInterfaces: parseParentInterfaces,
+    escapeText: escapeText,
     isValidVlanId: isValidVlanId,
     isValidCidr: isValidCidr,
     isValidIpv4: isValidIpv4,

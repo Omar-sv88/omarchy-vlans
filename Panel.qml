@@ -457,6 +457,7 @@ Panel {
               Text {
                 visible: root.formError !== ""
                 text: root.formError
+                textFormat: Text.PlainText
                 color: Color.urgent
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
@@ -482,6 +483,7 @@ Panel {
           Text {
             visible: root.listError !== ""
             text: root.listError
+            textFormat: Text.PlainText
             color: Color.urgent
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -523,7 +525,10 @@ Panel {
       anchors.fill: parent
       z: 10
       opened: root.confirmDeleteOpen
-      message: "Delete VLAN connection \"" + root.deleteTarget + "\"? This removes the saved profile, not the physical link."
+      // ConfirmDialog is a shared component whose Text sink has no
+      // textFormat override, so escape the (locally user-controlled)
+      // connection name instead of relying on PlainText here.
+      message: "Delete VLAN connection \"" + Model.escapeText(root.deleteTarget) + "\"? This removes the saved profile, not the physical link."
       confirmText: "Delete"
       background: Color.popups.background
       foreground: root.foreground
@@ -569,6 +574,7 @@ Panel {
 
         Text {
           text: row.vlan.name
+          textFormat: Text.PlainText
           color: row.foreground
           font.family: row.fontFamily
           font.pixelSize: Style.font.body
@@ -579,6 +585,7 @@ Panel {
 
         Text {
           text: Model.vlanSubtitle(row.vlan)
+          textFormat: Text.PlainText
           color: Qt.darker(row.foreground, 1.4)
           font.family: row.fontFamily
           font.pixelSize: Style.font.caption
