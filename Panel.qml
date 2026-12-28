@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 import "Model.js" as Model
 
 // VLAN manager: lists NetworkManager VLAN connections, lets you activate,
@@ -11,8 +12,8 @@ import "Model.js" as Model
 // only exposes Wi-Fi + DNS, so this fills the gap for 802.1Q VLANs.
 Panel {
   id: root
-  moduleName: "io.github.omar-sv88.vlans"
-  ipcTarget: "io.github.omar-sv88.vlans"
+  moduleName: "io.github.omar-sv88.vlan-manager"
+  ipcTarget: "io.github.omar-sv88.vlan-manager"
 
   // The bar sizes each widget slot from the root item's implicit size, which
   // Item never derives from children on its own -- every first-party
@@ -22,7 +23,7 @@ Panel {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  readonly property color foreground: bar ? bar.foreground : Color.foreground
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
   property var vlans: []
@@ -382,7 +383,7 @@ Panel {
                 horizontalPadding: Style.spacing.sm
                 verticalPadding: Style.spacing.xs
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onClicked: root.refresh()
               }
 
@@ -393,7 +394,7 @@ Panel {
                 horizontalPadding: Style.spacing.sm
                 verticalPadding: Style.spacing.xs
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onClicked: root.formOpen ? root.closeForm() : root.openForm()
               }
             }
@@ -429,14 +430,14 @@ Panel {
                 value: root.formParent
                 options: root.parentInterfaces
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onChanged: function(v) { root.formParent = v }
               }
 
               Text {
                 visible: root.parentInterfaces.length === 0
                 text: "No Ethernet or Wi-Fi devices found"
-                color: Color.urgent
+                color: Commons.Color.urgent
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
                 width: parent.width
@@ -449,7 +450,7 @@ Panel {
                 from: 0
                 to: 4094
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onModified: function(v) { root.formId = v > 0 ? String(v) : "" }
               }
 
@@ -458,7 +459,7 @@ Panel {
                 placeholderText: "Name (optional, defaults to \"VLAN <id>\")"
                 text: root.formName
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onTextChanged: root.formName = text
               }
 
@@ -472,7 +473,7 @@ Panel {
                   { value: "manual", label: "Manual" }
                 ]
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onChanged: function(v) { root.formIpMode = v }
               }
 
@@ -482,7 +483,7 @@ Panel {
                 placeholderText: "Address, e.g. 10.0.20.5/24"
                 text: root.formAddress
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onTextChanged: root.formAddress = text
               }
 
@@ -492,7 +493,7 @@ Panel {
                 placeholderText: "Gateway (optional)"
                 text: root.formGateway
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onTextChanged: root.formGateway = text
               }
 
@@ -501,7 +502,7 @@ Panel {
                 label: "Connect automatically"
                 checked: root.formAutoconnect
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onClicked: root.formAutoconnect = !root.formAutoconnect
               }
 
@@ -509,7 +510,7 @@ Panel {
                 visible: root.formError !== ""
                 text: root.formError
                 textFormat: Text.PlainText
-                color: Color.urgent
+                color: Commons.Color.urgent
                 font.family: root.fontFamily
                 font.pixelSize: Style.font.bodySmall
                 wrapMode: Text.WordWrap
@@ -522,7 +523,7 @@ Panel {
                 bordered: true
                 enabled: !root.submitting
                 foreground: root.foreground
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onClicked: root.submitForm()
               }
 
@@ -535,7 +536,7 @@ Panel {
             visible: root.listError !== ""
             text: root.listError
             textFormat: Text.PlainText
-            color: Color.urgent
+            color: Commons.Color.urgent
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.WordWrap
@@ -581,7 +582,7 @@ Panel {
       // connection name instead of relying on PlainText here.
       message: "Delete VLAN connection \"" + Model.escapeText(root.deleteTarget) + "\"? This removes the saved profile, not the physical link."
       confirmText: "Delete"
-      background: Color.popups.background
+      background: Commons.Color.popups.background
       foreground: root.foreground
       onCanceled: root.cancelDelete()
       onConfirmed: root.confirmDeleteNow()
@@ -592,7 +593,7 @@ Panel {
     id: row
 
     required property var vlan
-    property color foreground: Color.foreground
+    property color foreground: Commons.Color.foreground
     property string fontFamily: Style.font.family
     property bool busy: false
 
@@ -605,8 +606,8 @@ Panel {
     width: parent ? parent.width : implicitWidth
     implicitHeight: inner.implicitHeight + Style.space(16)
     radius: Style.cornerRadius
-    color: rowHover.hovered ? Style.hoverFillFor(row.foreground, Color.accent) : "transparent"
-    borderSpec: Border.controlSpec(rowHover.hovered ? "hover-cursor" : "normal", row.foreground, Color.accent)
+    color: rowHover.hovered ? Style.hoverFillFor(row.foreground, Commons.Color.accent) : "transparent"
+    borderSpec: Border.controlSpec(rowHover.hovered ? "hover-cursor" : "normal", row.foreground, Commons.Color.accent)
 
     HoverHandler { id: rowHover }
 
@@ -665,7 +666,7 @@ Panel {
           checked: row.active
           busy: row.busy || row.pending
           foreground: row.foreground
-          accent: Color.accent
+          accent: Commons.Color.accent
           onToggled: row.toggleRequested()
         }
 
@@ -675,7 +676,7 @@ Panel {
           tooltipText: "Delete"
           enabled: !row.busy && !row.pending
           foreground: row.foreground
-          hoverColor: Color.urgent
+          hoverColor: Commons.Color.urgent
           onClicked: row.deleteRequested()
         }
       }
