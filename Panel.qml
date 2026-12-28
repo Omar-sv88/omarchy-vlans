@@ -28,6 +28,7 @@ Panel {
   property var vlans: []
   property bool loading: false
   property string listError: ""
+  property bool refreshQueued: false
 
   property var parentInterfaces: []
 
@@ -53,7 +54,8 @@ Panel {
   }
 
   function refresh() {
-    if (listProc.running) return
+    // A change that lands mid-listing would otherwise be lost.
+    if (listProc.running) { refreshQueued = true; return }
     loading = true
     listProc.running = true
   }
@@ -152,7 +154,39 @@ Panel {
       root.listError = (exitCode !== 0 && root.vlans.length === 0)
         ? "Could not read VLANs from NetworkManager"
         : ""
+      if (root.refreshQueued) {
+        root.refreshQueued = false
+        Qt.callLater(root.refresh)
+      }
     }
+  }
+
+  // The bar builds one instance of this widget per screen, each with its own
+  // state. Every instance follows NetworkManager's event stream so they all
+  // agree, whether the change came from another screen, a terminal or a cable.
+  Component.onCompleted: refresh()
+
+  Process {
+    id: monitorProc
+    command: ["nmcli", "monitor"]
+    running: true
+    stdout: SplitParser {
+      onRead: if (!monitorDebounce.running) monitorDebounce.start()
+    }
+    onExited: monitorRestart.start()
+  }
+
+  // One connection change prints several lines; list once per burst.
+  Timer {
+    id: monitorDebounce
+    interval: 300
+    onTriggered: root.refresh()
+  }
+
+  Timer {
+    id: monitorRestart
+    interval: 5000
+    onTriggered: monitorProc.running = true
   }
 
   Process {

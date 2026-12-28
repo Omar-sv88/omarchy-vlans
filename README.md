@@ -33,7 +33,9 @@ Add `--yes` to either command to skip the confirmation prompt.
   devices), VLAN ID (1-4094), optional name, DHCP or manual IP/gateway,
   autoconnect toggle
 - Delete with a confirmation dialog
-- Auto-refreshes every 15s while the panel is open, plus a manual Refresh
+- Follows `nmcli monitor`, so the bar on every screen stays in sync, including
+  changes made outside the plugin
+- Also refreshes every 15s while the panel is open, plus a manual Refresh
   button
 
 ## How it works
