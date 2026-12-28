@@ -53,6 +53,23 @@ Panel {
     return n
   }
 
+  // True from the click on this screen, and on every screen while
+  // NetworkManager reports a VLAN activating or deactivating.
+  readonly property bool connecting: actionProc.running || vlans.some(Model.vlanIsPending)
+
+  // Same pulse as the Pangolin widget. It sits on the root so it multiplies the
+  // button's dimmed opacity instead of overwriting it.
+  property real pulse: 1
+  opacity: pulse
+
+  SequentialAnimation on pulse {
+    running: root.connecting && Style.duration(600) > 0
+    loops: Animation.Infinite
+    onRunningChanged: if (!running) root.pulse = 1
+    NumberAnimation { to: 0.3; duration: Style.duration(600); easing.type: Easing.InOutSine }
+    NumberAnimation { to: 1.0; duration: Style.duration(600); easing.type: Easing.InOutSine }
+  }
+
   function refresh() {
     // A change that lands mid-listing would otherwise be lost.
     if (listProc.running) { refreshQueued = true; return }
@@ -264,7 +281,7 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     text: "󰌗"
-    active: root.activeCount > 0
+    dimmed: root.activeCount === 0
     tooltipText: "VLANs"
     onPressed: function(b) { root.toggle() }
   }

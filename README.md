@@ -29,6 +29,8 @@ Add `--yes` to either command to skip the confirmation prompt.
 - Lists every VLAN connection NetworkManager knows about, with parent
   interface, VLAN ID, IP mode, and live status
 - A switch per VLAN to connect/disconnect it
+- Bar icon dimmed while no VLAN is active, pulsing while one is connecting or
+  disconnecting
 - **New VLAN** form: parent interface picker (auto-detected Ethernet/Wi-Fi
   devices), VLAN ID (1-4094), optional name, DHCP or manual IP/gateway,
   autoconnect toggle
