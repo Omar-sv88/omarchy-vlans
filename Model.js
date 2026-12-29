@@ -8,23 +8,28 @@
 //
 // The panel buffers all of this in the shell's memory, so it is bounded: at
 // most `maxVlans` rows, a few KiB per connection, a cap on the total, and one
-// deadline for the whole listing. Any query that fails fails the listing;
-// "#end" marks one that ran to completion.
+// deadline for the whole listing. Any query that fails, or says more than its
+// cap, fails the listing; "#end" marks one that ran to completion.
 var maxVlans = 64
 var maxListBytes = 65536
 var listSeconds = 10
 
+// Passes on at most $1 bytes and fails if there were more. `head` alone would
+// cut the output and leave success to whether the writer had already finished.
+var capped = 'capped() { head -c "$1" && [ "$(head -c 1 | wc -c)" -eq 0 ]; }'
+
 var listScript = [
+  capped,
   'field() { printf \'%s\\n\' "$detail" | sed -n "/^$1:/{s/^[^:]*://;p;q;}" | tr -d \'\\t\'; }',
   'list() {',
   'local all detail line uuid n=0',
-  'all=$(nmcli -e no -t -f UUID,TYPE connection show | head -c 262144) || return 1',
+  'all=$(nmcli -e no -t -f UUID,TYPE connection show | capped 262144) || return 1',
   'while IFS= read -r line; do',
   '  [ "${line#*:}" = "vlan" ] || continue',
   '  uuid="${line%%:*}"',
   '  if [ "$n" -ge ' + maxVlans + ' ]; then echo "#truncated"; break; fi',
   '  n=$((n + 1))',
-  '  detail=$(nmcli -e no -t -f connection.id,connection.autoconnect,vlan.parent,vlan.id,ipv4.method,ipv4.addresses,ipv4.gateway,GENERAL.STATE,GENERAL.DEVICES connection show uuid "$uuid" | head -c 4096) || return 1',
+  '  detail=$(nmcli -e no -t -f connection.id,connection.autoconnect,vlan.parent,vlan.id,ipv4.method,ipv4.addresses,ipv4.gateway,GENERAL.STATE,GENERAL.DEVICES connection show uuid "$uuid" | capped 4096) || return 1',
   '  printf \'%s\' "$uuid"',
   '  for key in connection.id vlan.parent vlan.id connection.autoconnect ipv4.method ipv4.addresses ipv4.gateway GENERAL.STATE GENERAL.DEVICES; do',
   '    printf \'\\t%s\' "$(field "$key")"',
@@ -34,7 +39,7 @@ var listScript = [
   'echo "#end"',
   '}',
   'set -o pipefail',
-  'list | head -c ' + maxListBytes
+  'list | capped ' + maxListBytes
 ].join('\n')
 
 // `timeout` signals the whole process group, so a stuck nmcli dies with it.
@@ -68,7 +73,7 @@ function monitorCommand() {
 
 function interfacesCommand() {
   return ["timeout", "-k", "2", "10", "bash", "-c",
-    "set -o pipefail; nmcli -t -f DEVICE,TYPE device status | head -c 16384"]
+    capped + "; set -o pipefail; nmcli -t -f DEVICE,TYPE device status | capped 16384"]
 }
 
 // A failed or cut-off listing returns an error and no rows, so the panel can

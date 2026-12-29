@@ -115,3 +115,14 @@ test("the interface reading is cut off with an error", () => {
   assert.ok(run.stdout.length <= 16384)
   assert.notEqual(run.status, 0)
 })
+
+// The writer finishes successfully before anyone notices the excess.
+test("output just over a cap is an error even if nmcli exits cleanly", () => {
+  const filler = n => `head -c ${n} /dev/zero | tr "\\0" a`
+  const detail = list(profiles(1, 'echo "vlan.id:5"; ' + filler(4097))).result
+  assert.notEqual(detail.error, "")
+  const all = list(`case "$*" in *UUID,TYPE*) ${filler(262145)} ;; esac`).result
+  assert.notEqual(all.error, "")
+  assert.notEqual(act(filler(16385), Model.interfacesCommand()).status, 0)
+  assert.equal(act(filler(16384), Model.interfacesCommand()).status, 0)
+})
