@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.omar-sv88.vlan-manager",
   "name": "VLANs",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "Omar-sv88",
   "license": "MIT",
   "description": "List, connect, create, and delete 802.1Q VLAN connections (via NetworkManager)",

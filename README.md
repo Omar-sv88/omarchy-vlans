@@ -43,6 +43,8 @@ omarchy plugin add https://github.com/Omar-sv88/omarchy-vlans.git --enable
 - Also refreshes every 15s while the panel is open, plus a manual Refresh
   button
 
+The list shows up to 64 VLANs and gives NetworkManager 10 seconds to answer.
+
 ## Keyboard shortcut
 
 The panel answers to shell IPC, so you can bind it to a key:
@@ -80,6 +82,13 @@ A Quickshell `bar-widget` loaded by `omarchy-shell`, using the same
 
 All VLAN operations run through `nmcli` as your user, with no sudo:
 NetworkManager lets the active session manage its own connections.
+
+## Development
+
+```sh
+node --test tests/*.js
+omarchy plugin validate .
+```
 
 ## License
 

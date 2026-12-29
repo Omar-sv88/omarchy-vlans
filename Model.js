@@ -8,12 +8,24 @@
 // comes from `nmcli -t -f ... connection show <name>` (not `-g`), which
 // -- unlike `-g` -- prints a line for every requested key even when its
 // value is empty, so positional parsing here can't drift.
+//
+// The panel buffers all of this in the shell's memory, so it is bounded: at
+// most `maxVlans` rows, a few KiB per connection, a cap on the total, and one
+// deadline for the whole listing. "#end" marks a listing that was not cut off.
+var maxVlans = 64
+var maxListBytes = 65536
+var listSeconds = 10
+
 var listScript = [
-  'nmcli -t -f NAME,TYPE connection show | while IFS= read -r line; do',
+  'list() {',
+  'n=0',
+  'while IFS= read -r line; do',
   '  type="${line##*:}"',
   '  name="${line%:*}"',
   '  [ "$type" = "vlan" ] || continue',
-  '  detail=$(nmcli -t -f connection.autoconnect,vlan.parent,vlan.id,ipv4.method,ipv4.addresses,ipv4.gateway,GENERAL.STATE,GENERAL.DEVICES connection show "$name")',
+  '  if [ "$n" -ge ' + maxVlans + ' ]; then echo "#truncated"; break; fi',
+  '  n=$((n + 1))',
+  '  detail=$(nmcli -t -f connection.autoconnect,vlan.parent,vlan.id,ipv4.method,ipv4.addresses,ipv4.gateway,GENERAL.STATE,GENERAL.DEVICES connection show "$name" | head -c 4096)',
   '  auto=$(printf \'%s\\n\' "$detail" | sed -n \'s/^connection\\.autoconnect://p\')',
   '  parent=$(printf \'%s\\n\' "$detail" | sed -n \'s/^vlan\\.parent://p\')',
   '  vid=$(printf \'%s\\n\' "$detail" | sed -n \'s/^vlan\\.id://p\')',
@@ -23,8 +35,31 @@ var listScript = [
   '  state=$(printf \'%s\\n\' "$detail" | sed -n \'s/^GENERAL\\.STATE://p\')',
   '  device=$(printf \'%s\\n\' "$detail" | sed -n \'s/^GENERAL\\.DEVICES://p\')',
   '  printf \'%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\' "$name" "$parent" "$vid" "$auto" "$method" "$addr" "$gw" "$state" "$device"',
-  'done'
+  'done < <(nmcli -t -f NAME,TYPE connection show)',
+  'echo "#end"',
+  '}',
+  'set -o pipefail',
+  'list | head -c ' + maxListBytes
 ].join('\n')
+
+// `timeout` signals the whole process group, so a stuck nmcli dies with it.
+function listCommand(seconds) {
+  return ["timeout", "-k", "2", String(seconds || listSeconds), "bash", "-c", listScript]
+}
+
+// A failed or cut-off listing returns an error and no rows, so the panel can
+// keep the list it already had.
+function listResult(raw, exitCode) {
+  var lines = String(raw || "").split("\n")
+  var error = ""
+  if (exitCode === 124 || exitCode === 137) error = "NetworkManager did not answer in time"
+  else if (exitCode !== 0 || lines.indexOf("#end") === -1) error = "Could not read VLANs from NetworkManager"
+  return {
+    error: error,
+    rows: error ? [] : sortVlans(parseVlanRows(raw)),
+    truncated: !error && lines.indexOf("#truncated") !== -1
+  }
+}
 
 function parseVlanRows(raw) {
   var lines = String(raw || "").split("\n")
@@ -195,6 +230,9 @@ function friendlyError(stderr) {
 if (typeof module !== "undefined") {
   module.exports = {
     listScript: listScript,
+    listCommand: listCommand,
+    listResult: listResult,
+    maxVlans: maxVlans,
     parseVlanRows: parseVlanRows,
     sortVlans: sortVlans,
     vlanIsActive: vlanIsActive,

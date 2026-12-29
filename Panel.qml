@@ -30,6 +30,7 @@ Panel {
   property bool loading: false
   property string listError: ""
   property bool refreshQueued: false
+  property bool listTruncated: false
 
   property var parentInterfaces: []
 
@@ -159,19 +160,19 @@ Panel {
 
   Process {
     id: listProc
-    command: ["bash", "-c", Model.listScript]
+    command: Model.listCommand()
     stdout: StdioCollector {
+      id: listOutput
       waitForEnd: true
-      onStreamFinished: {
-        root.vlans = Model.sortVlans(Model.parseVlanRows(text))
-      }
     }
-    stderr: StdioCollector { waitForEnd: true }
     onExited: function(exitCode) {
+      var result = Model.listResult(listOutput.text, exitCode)
       root.loading = false
-      root.listError = (exitCode !== 0 && root.vlans.length === 0)
-        ? "Could not read VLANs from NetworkManager"
-        : ""
+      root.listError = result.error
+      if (!result.error) {
+        root.vlans = result.rows
+        root.listTruncated = result.truncated
+      }
       if (root.refreshQueued) {
         root.refreshQueued = false
         Qt.callLater(root.refresh)
@@ -209,7 +210,7 @@ Panel {
 
   Process {
     id: ifaceProc
-    command: ["nmcli", "-t", "-f", "DEVICE,TYPE", "device", "status"]
+    command: ["timeout", "-k", "2", "10", "nmcli", "-t", "-f", "DEVICE,TYPE", "device", "status"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -547,6 +548,17 @@ Panel {
           Text {
             visible: !root.loading && root.vlans.length === 0 && root.listError === ""
             text: "No VLAN connections yet. Use New VLAN to create one."
+            color: Qt.darker(root.foreground, 1.4)
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+            width: parent.width
+          }
+
+          Text {
+            visible: root.listTruncated
+            text: "Showing only " + Model.maxVlans + " VLAN connections. Use nmcli to manage the rest."
+            textFormat: Text.PlainText
             color: Qt.darker(root.foreground, 1.4)
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall

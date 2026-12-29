@@ -1,0 +1,65 @@
+const test = require("node:test")
+const assert = require("node:assert")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const { spawnSync } = require("node:child_process")
+const Model = require("../Model.js")
+
+// Runs the real listing command against a fake nmcli.
+function list(fake, seconds) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vlans-"))
+  fs.writeFileSync(path.join(dir, "nmcli"), "#!/bin/sh\n" + fake + "\n", { mode: 0o755 })
+  const [cmd, ...args] = Model.listCommand(seconds)
+  const run = spawnSync(cmd, args, {
+    env: { PATH: dir + ":" + process.env.PATH },
+    encoding: "utf8",
+    timeout: 8000
+  })
+  fs.rmSync(dir, { recursive: true })
+  return { run, result: Model.listResult(run.stdout, run.status) }
+}
+
+const profiles = (count, detail) => `case "$*" in
+  *NAME,TYPE*) i=0; while [ $i -lt ${count} ]; do echo "v$i:vlan"; i=$((i+1)); done; echo "wired:ethernet" ;;
+  *) ${detail || 'echo "vlan.id:5"'} ;;
+esac`
+
+test("lists VLAN connections only", () => {
+  const { result } = list(profiles(2))
+  assert.equal(result.error, "")
+  assert.deepEqual(result.rows.map(r => r.name), ["v0", "v1"])
+  assert.equal(result.truncated, false)
+})
+
+test("exactly the maximum is not reported as truncated", () => {
+  const { result } = list(profiles(Model.maxVlans))
+  assert.equal(result.rows.length, Model.maxVlans)
+  assert.equal(result.truncated, false)
+})
+
+test("stops at the maximum and says so", () => {
+  const { result } = list(profiles(300))
+  assert.equal(result.error, "")
+  assert.equal(result.rows.length, Model.maxVlans)
+  assert.equal(result.truncated, true)
+})
+
+test("an oversized detail is cut to a few KiB", () => {
+  const { run } = list(profiles(1, 'printf "vlan.parent:"; head -c 1000000 /dev/zero | tr "\\0" a'))
+  assert.ok(run.stdout.length < 8192, `${run.stdout.length} bytes`)
+})
+
+test("oversized output is an error, not a partial list", () => {
+  const { run, result } = list(profiles(60, 'printf "vlan.parent:"; head -c 3000 /dev/zero | tr "\\0" a'))
+  assert.ok(run.stdout.length <= 65536, `${run.stdout.length} bytes`)
+  assert.notEqual(result.error, "")
+  assert.deepEqual(result.rows, [])
+})
+
+test("a stuck query ends at the deadline", () => {
+  const start = Date.now()
+  const { result } = list(profiles(1, "sleep 30"), 1)
+  assert.ok(Date.now() - start < 5000)
+  assert.equal(result.error, "NetworkManager did not answer in time")
+})
