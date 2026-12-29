@@ -29,6 +29,8 @@ Panel {
   property var vlans: []
   property bool loading: false
   property string listError: ""
+  // Kept apart from listError: the refresh after an action would erase it.
+  property string actionError: ""
   property bool refreshQueued: false
   property bool listTruncated: false
 
@@ -45,9 +47,10 @@ Panel {
   property string formError: ""
   property bool submitting: false
 
-  property string busyName: ""
+  property string busyUuid: ""
   property bool confirmDeleteOpen: false
-  property string deleteTarget: ""
+  property string deleteUuid: ""
+  property string deleteName: ""
 
   readonly property int activeCount: {
     var n = 0
@@ -127,32 +130,35 @@ Panel {
     })
 
     submitting = true
-    addProc.command = ["nmcli"].concat(args)
+    addProc.command = Model.actionCommand(args)
     addProc.running = true
   }
 
   function toggleVlan(vlan) {
-    if (busyName !== "" || !vlan) return
-    busyName = vlan.name
-    actionProc.command = ["nmcli", "connection", Model.vlanIsActive(vlan) ? "down" : "up", vlan.name]
+    if (busyUuid !== "" || !vlan) return
+    busyUuid = vlan.uuid
+    actionError = ""
+    actionProc.command = Model.actionCommand(["connection", Model.vlanIsActive(vlan) ? "down" : "up", "uuid", vlan.uuid])
     actionProc.running = true
   }
 
-  function requestDelete(name) {
-    deleteTarget = name
+  function requestDelete(vlan) {
+    deleteUuid = vlan.uuid
+    deleteName = vlan.name
     confirmDeleteOpen = true
   }
 
   function cancelDelete() {
     confirmDeleteOpen = false
-    deleteTarget = ""
+    deleteUuid = ""
   }
 
   function confirmDeleteNow() {
-    if (busyName !== "" || deleteTarget === "") return
+    if (busyUuid !== "" || deleteUuid === "") return
     confirmDeleteOpen = false
-    busyName = deleteTarget
-    deleteProc.command = ["nmcli", "connection", "delete", deleteTarget]
+    busyUuid = deleteUuid
+    actionError = ""
+    deleteProc.command = Model.actionCommand(["connection", "delete", "uuid", deleteUuid])
     deleteProc.running = true
   }
 
@@ -187,7 +193,7 @@ Panel {
 
   Process {
     id: monitorProc
-    command: ["nmcli", "monitor"]
+    command: Model.monitorCommand()
     running: true
     stdout: SplitParser {
       onRead: if (!monitorDebounce.running) monitorDebounce.start()
@@ -210,21 +216,23 @@ Panel {
 
   Process {
     id: ifaceProc
-    command: ["timeout", "-k", "2", "10", "nmcli", "-t", "-f", "DEVICE,TYPE", "device", "status"]
+    command: Model.interfacesCommand()
     stdout: StdioCollector {
+      id: ifaceOutput
       waitForEnd: true
-      onStreamFinished: {
-        root.parentInterfaces = Model.parseParentInterfaces(text)
-        if (root.formParent === "" && root.parentInterfaces.length > 0)
-          root.formParent = root.parentInterfaces[0]
-      }
+    }
+    // A failed or cut-off reading keeps the interfaces already known.
+    onExited: function(exitCode) {
+      if (exitCode !== 0) return
+      root.parentInterfaces = Model.parseParentInterfaces(ifaceOutput.text)
+      if (root.formParent === "" && root.parentInterfaces.length > 0)
+        root.formParent = root.parentInterfaces[0]
     }
   }
 
   Process {
     id: addProc
     property string lastError: ""
-    stdout: StdioCollector { waitForEnd: true }
     stderr: StdioCollector {
       waitForEnd: true
       onStreamFinished: addProc.lastError = text
@@ -235,7 +243,7 @@ Panel {
         root.closeForm()
         root.refresh()
       } else {
-        root.formError = Model.friendlyError(addProc.lastError) || "Could not create the VLAN"
+        root.formError = Model.actionError(addProc.lastError, exitCode, "Could not create the VLAN")
       }
     }
   }
@@ -248,8 +256,8 @@ Panel {
       onStreamFinished: actionProc.lastError = text
     }
     onExited: function(exitCode) {
-      root.busyName = ""
-      root.listError = exitCode !== 0 ? (Model.friendlyError(actionProc.lastError) || "Action failed") : ""
+      root.busyUuid = ""
+      root.actionError = Model.actionError(actionProc.lastError, exitCode, "Action failed")
       root.refresh()
     }
   }
@@ -262,9 +270,9 @@ Panel {
       onStreamFinished: deleteProc.lastError = text
     }
     onExited: function(exitCode) {
-      root.busyName = ""
-      root.deleteTarget = ""
-      root.listError = exitCode !== 0 ? (Model.friendlyError(deleteProc.lastError) || "Could not delete the VLAN") : ""
+      root.busyUuid = ""
+      root.deleteUuid = ""
+      root.actionError = Model.actionError(deleteProc.lastError, exitCode, "Could not delete the VLAN")
       root.refresh()
     }
   }
@@ -534,8 +542,8 @@ Panel {
 
           // ---------- Error banner ----------
           Text {
-            visible: root.listError !== ""
-            text: root.listError
+            visible: text !== ""
+            text: root.actionError || root.listError
             textFormat: Text.PlainText
             color: Commons.Color.urgent
             font.family: root.fontFamily
@@ -576,9 +584,9 @@ Panel {
               vlan: modelData
               foreground: root.foreground
               fontFamily: root.fontFamily
-              busy: root.busyName === modelData.name
+              busy: root.busyUuid === modelData.uuid
               onToggleRequested: root.toggleVlan(modelData)
-              onDeleteRequested: root.requestDelete(modelData.name)
+              onDeleteRequested: root.requestDelete(modelData)
             }
           }
         }
@@ -592,7 +600,7 @@ Panel {
       // ConfirmDialog is a shared component whose Text sink has no
       // textFormat override, so escape the (locally user-controlled)
       // connection name instead of relying on PlainText here.
-      message: "Delete VLAN connection \"" + Model.escapeText(root.deleteTarget) + "\"? This removes the saved profile, not the physical link."
+      message: "Delete VLAN connection \"" + Model.escapeText(root.deleteName) + "\"? This removes the saved profile, not the physical link."
       confirmText: "Delete"
       background: Commons.Color.popups.background
       foreground: root.foreground

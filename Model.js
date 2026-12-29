@@ -1,41 +1,36 @@
 // Shell pipeline that lists every NetworkManager connection of type "vlan"
 // and dumps one tab-separated row per VLAN:
-//   name  parent  id  autoconnect  ipv4-method  ipv4-addresses  ipv4-gateway  state  device
+//   uuid  name  parent  id  autoconnect  ipv4-method  ipv4-addresses  ipv4-gateway  state  device
 //
-// `${line%:*}` / `${line##*:}` split NAME/TYPE off the compact `nmcli -t`
-// listing from the right, which stays correct even if a connection name
-// itself contains a colon (TYPE never does). Per-connection detail then
-// comes from `nmcli -t -f ... connection show <name>` (not `-g`), which
-// -- unlike `-g` -- prints a line for every requested key even when its
-// value is empty, so positional parsing here can't drift.
+// Profiles are queried and acted on by UUID, since names need not be unique.
+// Values are read unescaped (`-e no`), one `key:value` line each, and only the
+// first line of a key counts. Tabs are dropped, so a value cannot add columns.
 //
 // The panel buffers all of this in the shell's memory, so it is bounded: at
 // most `maxVlans` rows, a few KiB per connection, a cap on the total, and one
-// deadline for the whole listing. "#end" marks a listing that was not cut off.
+// deadline for the whole listing. Any query that fails fails the listing;
+// "#end" marks one that ran to completion.
 var maxVlans = 64
 var maxListBytes = 65536
 var listSeconds = 10
 
 var listScript = [
+  'field() { printf \'%s\\n\' "$detail" | sed -n "/^$1:/{s/^[^:]*://;p;q;}" | tr -d \'\\t\'; }',
   'list() {',
-  'n=0',
+  'local all detail line uuid n=0',
+  'all=$(nmcli -e no -t -f UUID,TYPE connection show | head -c 262144) || return 1',
   'while IFS= read -r line; do',
-  '  type="${line##*:}"',
-  '  name="${line%:*}"',
-  '  [ "$type" = "vlan" ] || continue',
+  '  [ "${line#*:}" = "vlan" ] || continue',
+  '  uuid="${line%%:*}"',
   '  if [ "$n" -ge ' + maxVlans + ' ]; then echo "#truncated"; break; fi',
   '  n=$((n + 1))',
-  '  detail=$(nmcli -t -f connection.autoconnect,vlan.parent,vlan.id,ipv4.method,ipv4.addresses,ipv4.gateway,GENERAL.STATE,GENERAL.DEVICES connection show "$name" | head -c 4096)',
-  '  auto=$(printf \'%s\\n\' "$detail" | sed -n \'s/^connection\\.autoconnect://p\')',
-  '  parent=$(printf \'%s\\n\' "$detail" | sed -n \'s/^vlan\\.parent://p\')',
-  '  vid=$(printf \'%s\\n\' "$detail" | sed -n \'s/^vlan\\.id://p\')',
-  '  method=$(printf \'%s\\n\' "$detail" | sed -n \'s/^ipv4\\.method://p\')',
-  '  addr=$(printf \'%s\\n\' "$detail" | sed -n \'s/^ipv4\\.addresses://p\')',
-  '  gw=$(printf \'%s\\n\' "$detail" | sed -n \'s/^ipv4\\.gateway://p\')',
-  '  state=$(printf \'%s\\n\' "$detail" | sed -n \'s/^GENERAL\\.STATE://p\')',
-  '  device=$(printf \'%s\\n\' "$detail" | sed -n \'s/^GENERAL\\.DEVICES://p\')',
-  '  printf \'%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\' "$name" "$parent" "$vid" "$auto" "$method" "$addr" "$gw" "$state" "$device"',
-  'done < <(nmcli -t -f NAME,TYPE connection show)',
+  '  detail=$(nmcli -e no -t -f connection.id,connection.autoconnect,vlan.parent,vlan.id,ipv4.method,ipv4.addresses,ipv4.gateway,GENERAL.STATE,GENERAL.DEVICES connection show uuid "$uuid" | head -c 4096) || return 1',
+  '  printf \'%s\' "$uuid"',
+  '  for key in connection.id vlan.parent vlan.id connection.autoconnect ipv4.method ipv4.addresses ipv4.gateway GENERAL.STATE GENERAL.DEVICES; do',
+  '    printf \'\\t%s\' "$(field "$key")"',
+  '  done',
+  '  echo',
+  'done <<< "$all"',
   'echo "#end"',
   '}',
   'set -o pipefail',
@@ -45,6 +40,35 @@ var listScript = [
 // `timeout` signals the whole process group, so a stuck nmcli dies with it.
 function listCommand(seconds) {
   return ["timeout", "-k", "2", String(seconds || listSeconds), "bash", "-c", listScript]
+}
+
+// Connect, disconnect, create and delete: nmcli gives up after `actionSeconds`
+// and is killed shortly after, and only the start of its error text is kept.
+// The arguments reach nmcli as they are, never through the shell's parser.
+var actionSeconds = 45
+
+function actionCommand(args, seconds) {
+  var limit = seconds || actionSeconds
+  return ["timeout", "-k", "2", String(limit + 5), "bash", "-c",
+    'set -o pipefail; "$@" 2>&1 >/dev/null | head -c 4096 >&2',
+    "bash", "nmcli", "--wait", String(limit)].concat(args)
+}
+
+function actionError(stderr, exitCode, fallback) {
+  if (exitCode === 0) return ""
+  if (exitCode === 124 || exitCode === 137) return "NetworkManager did not answer in time"
+  return friendlyError(stderr) || fallback
+}
+
+// `nmcli monitor` only says that something changed. Each line reaches the panel
+// as an empty one, read in small pieces, so nothing long is ever buffered.
+function monitorCommand() {
+  return ["bash", "-c", "exec nmcli monitor > >(while IFS= read -r -n 256 _; do echo; done)"]
+}
+
+function interfacesCommand() {
+  return ["timeout", "-k", "2", "10", "bash", "-c",
+    "set -o pipefail; nmcli -t -f DEVICE,TYPE device status | head -c 16384"]
 }
 
 // A failed or cut-off listing returns an error and no rows, so the panel can
@@ -69,22 +93,27 @@ function parseVlanRows(raw) {
     var line = lines[i]
     if (!line) continue
     var f = line.split("\t")
-    if (f.length < 9 || f[0] === "") continue
+    if (f.length < 10 || !isUuid(f[0])) continue
 
     rows.push({
-      name: f[0],
-      parent: f[1] || "",
-      id: f[2] || "",
-      autoconnect: f[3] === "yes",
-      method: f[4] || "auto",
-      address: f[5] || "",
-      gateway: f[6] || "",
-      state: f[7] || "",
-      device: f[8] || ""
+      uuid: f[0],
+      name: f[1],
+      parent: f[2],
+      id: f[3],
+      autoconnect: f[4] === "yes",
+      method: f[5] || "auto",
+      address: f[6],
+      gateway: f[7],
+      state: f[8],
+      device: f[9]
     })
   }
 
   return rows
+}
+
+function isUuid(value) {
+  return /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/.test(String(value || ""))
 }
 
 function sortVlans(rows) {
@@ -146,6 +175,7 @@ function parseParentInterfaces(raw) {
     if (type !== "ethernet" && type !== "wifi") continue
     seen[device] = true
     out.push(device)
+    if (out.length >= maxVlans) break
   }
 
   return out
@@ -232,6 +262,10 @@ if (typeof module !== "undefined") {
     listScript: listScript,
     listCommand: listCommand,
     listResult: listResult,
+    actionCommand: actionCommand,
+    actionError: actionError,
+    monitorCommand: monitorCommand,
+    interfacesCommand: interfacesCommand,
     maxVlans: maxVlans,
     parseVlanRows: parseVlanRows,
     sortVlans: sortVlans,

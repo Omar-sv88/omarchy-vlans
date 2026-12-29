@@ -43,7 +43,10 @@ omarchy plugin add https://github.com/Omar-sv88/omarchy-vlans.git --enable
 - Also refreshes every 15s while the panel is open, plus a manual Refresh
   button
 
-The list shows up to 64 VLANs and gives NetworkManager 10 seconds to answer.
+The list shows up to 64 VLANs and gives NetworkManager 10 seconds to answer. If
+any query fails, the last complete list stays on screen with an error. Connect,
+disconnect, create and delete act on the profile's UUID, so two connections with
+the same name are not confused, and give up after 45 seconds.
 
 ## Keyboard shortcut
 
